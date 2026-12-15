@@ -12,24 +12,27 @@ def eval_rsi14(price, span=14):
     """
     RSI = Relative Strength Index (measure dPrice/dt) over 14 days.
     """
-    delta  = price.diff() # diff wrt bar right before. <class 'pandas.core.series.Series'>
-    gain   = delta.clip(lower=0).ewm(alpha=1/span, adjust=False).mean() # ewm = exponentially weighted mass
-    loss   = (-delta.clip(upper=0)).ewm(alpha=1/span, adjust=False).mean()
-    rsi_14 = 100 - 100 / (1 + gain / loss)
-    return rsi_14
+    def _rsi(s):
+        delta = s.diff()
+        gain  = delta.clip(lower=0).ewm(alpha=1/span, adjust=False).mean()
+        loss  = (-delta.clip(upper=0)).ewm(alpha=1/span, adjust=False).mean()
+        return 100 - 100 / (1 + gain / loss)
+    return pd.concat(_rsi(s) for _, s in price.groupby(price.index.date))
 
 def eval_macd(price):
     """
     MACD = Moving Average Convergence Divergence. Difference btw fast/slow EMA (Exponential Moving Average).
     MACD_hist = Acts like momentum-acceleration feature across tickers and price levels.
     """
-    ema12 = price.ewm(span=12, adjust=False).mean() # ema = Exponential Moving Average. Moving average with heavier weights in recent data
-    ema26 = price.ewm(span=26, adjust=False).mean()
-    macd_line   = ema12 - ema26
-    macd_signal = macd_line.ewm(span=9, adjust=False).mean()
-    macd = macd_line / price
-    macd_hist = (macd_line - macd_signal) / price
-    return macd, macd_hist
+    macds, hists = [], []
+    for _, s in price.groupby(price.index.date):
+        ema12 = s.ewm(span=12, adjust=False).mean()
+        ema26 = s.ewm(span=26, adjust=False).mean()
+        macd_line   = ema12 - ema26
+        macd_signal = macd_line.ewm(span=9, adjust=False).mean()
+        macds.append(macd_line / s)
+        hists.append((macd_line - macd_signal) / s)
+    return pd.concat(macds), pd.concat(hists)
 
 def eval_BollingerBands(price, sigma=2):
     """
@@ -49,10 +52,12 @@ def eval_emasmaCrossover(price, ema_span=10, sma_span=20):
     SMA = Simple Moving Average (usually slower, smoother)
     When EMA goes above SMA, good to buy, when EMA goes below SMA, good to sell.
     """
-    ema = price.ewm(span=ema_span, adjust=False).mean()
-    sma = price.rolling(sma_span).mean()
-    ema_sma_crossover = (ema - sma) / price
-    return ema_sma_crossover
+    results = []
+    for _, s in price.groupby(price.index.date):
+        ema = s.ewm(span=ema_span, adjust=False).mean()
+        sma = s.rolling(sma_span).mean()
+        results.append((ema - sma) / s)
+    return pd.concat(results)
 
 def eval_atr(price, high, low, close, span=14):
     """
